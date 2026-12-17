@@ -4,8 +4,7 @@
 
 import { test, beforeEach, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { call, reset, cleanupLog, expectError } from '../test-support/helpers.js';
-import { getDb } from '../src/store.js';
+import { call, reset, cleanupLog, expectError, store } from '../test-support/helpers.js';
 
 beforeEach(async () => {
   await reset();
@@ -33,6 +32,12 @@ test('"refund policy" returns the newest duplicate (F018), never F003', async ()
   assert.ok(!faqIds(res).includes('F003'));
 });
 
+test('"winter break" returns F016 for families', async () => {
+  const res = await search('P001', 'parent', 'winter break');
+  assert.equal(res.body.ok, true);
+  assert.equal(results(res)[0].faq_id, 'F016');
+});
+
 test('internal "retention discount" FAQ is hidden from parents and visible to coaches', async () => {
   const parent = await search('P001', 'parent', 'retention discount');
   assert.ok(!faqIds(parent).includes('F020'));
@@ -56,7 +61,7 @@ test('"how long is a mentor session" puts F004 first', async () => {
 });
 
 test('an unknown FAQ audience is hidden from families and coaches (fails closed)', async () => {
-  getDb().faqs.push({
+  store.getDb().faqs.push({
     faq_id: 'F999',
     question: 'zzzunknown audience marker',
     answer: 'must stay hidden',

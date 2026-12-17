@@ -1,13 +1,7 @@
 // reschedule_session: move a scheduled session to a new time. It is an action
 // tool, so each success is appended to the action log and refusals are not.
 
-import {
-  findSession,
-  getNowIso,
-  getMonthlyRescheduleCount,
-  isUpcomingSession,
-  commitReschedule,
-} from '../store.js';
+import { isUpcomingSession } from '../store.js';
 import { assertSessionAccess } from '../identity.js';
 import { normId, parseInstant } from '../normalize.js';
 import { invalid, notFound, clarify } from '../errors.js';
@@ -47,7 +41,7 @@ export default {
     const sessionId = normId(args.session_id);
     const newDatetime = args.new_datetime;
 
-    const session = findSession(sessionId);
+    const session = ctx.store.findSession(sessionId);
     if (!session) throw notFound(`No session with id ${sessionId}.`);
 
     assertSessionAccess(ctx.db, ctx.caller, session);
@@ -89,7 +83,7 @@ export default {
     // The allowance month is the programme's local calendar month, using the
     // same timezone conversion as the winter-break check.
     const monthKey = monthKeyOf(ctx.nowMs, timeZone);
-    if (getMonthlyRescheduleCount(monthKey, session.student_id) >= maxReschedulesPerMonth) {
+    if (ctx.store.getMonthlyRescheduleCount(monthKey, session.student_id) >= maxReschedulesPerMonth) {
       throw invalid(
         `Student ${session.student_id} has already used the limit of ${maxReschedulesPerMonth} reschedules in ${monthKey}.`,
       );
@@ -123,17 +117,10 @@ export default {
       throw clarify('That time overlaps another session for the student\'s mentor. Ask for a different time.');
     }
 
-    const updated = commitReschedule({
-      entry: {
-        at: getNowIso(),
-        tool: 'reschedule_session',
-        caller_id: ctx.caller.id,
-        role: ctx.caller.role,
-        args: { session_id: sessionId, new_datetime: newDatetime },
-        result_id: sessionId,
-      },
+    const updated = ctx.store.commitReschedule({
+      caller: ctx.caller,
       sessionId,
-      start: newDatetime,
+      newDatetime,
       monthKey,
       studentId: session.student_id,
     });

@@ -1,7 +1,6 @@
 // escalate_to_coach: raise a task for the student's coach. Logged as an action
 // on success; refused calls leave no trace.
 
-import { findStudent, nextTaskId, appendAction, getNowIso } from '../store.js';
 import { assertStudentAccess } from '../identity.js';
 
 const MAX_SUMMARY = 2000;
@@ -36,19 +35,7 @@ export default {
     const { student_id: studentId, reason, summary } = args;
 
     const id = assertStudentAccess(ctx.db, ctx.caller, studentId);
-    const student = findStudent(id);
-
-    const taskId = nextTaskId();
-    appendAction({
-      at: getNowIso(),
-      tool: 'escalate_to_coach',
-      caller_id: ctx.caller.id,
-      role: ctx.caller.role,
-      args: { student_id: id, reason, summary },
-      result_id: taskId,
-    });
-    return {
-      task: { task_id: taskId, student_id: id, coach_id: student.coach_id, reason },
-    };
+    const task = ctx.store.createTask({ caller: ctx.caller, studentId: id, reason, summary });
+    return { task };
   },
 };

@@ -1,6 +1,6 @@
 // Tool registry. Every tool module default-exports:
 //   { name, description, input_schema, handler(args, ctx) }
-// where ctx = { caller, db, nowMs } and caller = { role, id, studentIds }.
+// where ctx = { caller, db, nowMs, store } and caller = { role, id, studentIds }.
 // `description` and `input_schema` are what a model reads from GET /tools, so
 // they are part of the product, not documentation.
 

@@ -1,13 +1,16 @@
 import express from 'express';
 import { registerRoutes } from './routes.js';
-import { load } from './store.js';
+import { createStore } from './store.js';
 
-/** Build the Express app. Exported as a factory so tests can run it in-process. */
-export function createApp() {
-  load();
+/**
+ * Build the Express app. Exported as a factory so tests can run it in-process;
+ * passing a store gives each app isolated state, counters and action log.
+ */
+export function createApp({ store = createStore() } = {}) {
+  store.load();
   const app = express();
   app.use(express.json());
-  registerRoutes(app);
+  registerRoutes(app, store);
 
   // Four-arity signature is what marks this as Express error middleware;
   // `_next` is required by the contract even though it is unused here.

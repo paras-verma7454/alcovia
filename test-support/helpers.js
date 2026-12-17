@@ -1,6 +1,6 @@
 // Shared test helper. Each test file runs in its own node --test process, and
-// each process gets a private action-log file so parallel files never share
-// state (the service truncates its log on every load/reset).
+// each process gets a private store (and action-log file) so parallel files
+// never share state.
 
 import fs from 'node:fs';
 import os from 'node:os';
@@ -8,11 +8,12 @@ import path from 'node:path';
 import assert from 'node:assert/strict';
 import request from 'supertest';
 import { createApp } from '../src/app.js';
+import { createStore } from '../src/store.js';
 
 const logPath = path.join(os.tmpdir(), `alcovia-actions-${process.pid}.jsonl`);
-process.env.ACTION_LOG_PATH = logPath;
 
-export const app = createApp();
+export const store = createStore({ actionLogPath: logPath });
+export const app = createApp({ store });
 export const logFile = logPath;
 
 /** POST a tool call. */

@@ -1,7 +1,6 @@
 // log_feedback: store free-form feedback for a student. Logged as an action on
 // success; refused calls leave no trace.
 
-import { nextFeedbackId, appendAction, getNowIso } from '../store.js';
 import { assertStudentAccess } from '../identity.js';
 
 const MAX_TEXT = 4000;
@@ -32,15 +31,7 @@ export default {
     const { student_id: studentId, text } = args;
 
     const id = assertStudentAccess(ctx.db, ctx.caller, studentId);
-    const feedbackId = nextFeedbackId();
-    appendAction({
-      at: getNowIso(),
-      tool: 'log_feedback',
-      caller_id: ctx.caller.id,
-      role: ctx.caller.role,
-      args: { student_id: id, text },
-      result_id: feedbackId,
-    });
-    return { feedback: { feedback_id: feedbackId, student_id: id } };
+    const feedback = ctx.store.recordFeedback({ caller: ctx.caller, studentId: id, text });
+    return { feedback };
   },
 };

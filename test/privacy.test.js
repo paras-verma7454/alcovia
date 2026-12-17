@@ -57,6 +57,12 @@ test("reschedule_session on another family's session is forbidden", async () => 
   assert.equal(expectError(res), 'forbidden');
 });
 
+test('an existing id used with the wrong role is refused', async () => {
+  // ST001 is a teen, P001 is a parent: neither id is valid for the other role.
+  assert.equal(expectError(await call('list_students', { caller_id: 'ST001', role: 'parent' })), 'forbidden');
+  assert.equal(expectError(await call('list_students', { caller_id: 'P001', role: 'teen' })), 'forbidden');
+});
+
 async function roster(callerId, role, args = {}) {
   const data = expectOk(await call('list_students', { caller_id: callerId, role, args }));
   return data.students.map((s) => s.student_id).sort();

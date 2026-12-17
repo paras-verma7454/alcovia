@@ -2,9 +2,8 @@ import { tools } from './tools/index.js';
 import { resolveCaller } from './identity.js';
 import { ToolError, invalid } from './errors.js';
 import { validateArgs } from './validate.js';
-import * as store from './store.js';
 
-export function registerRoutes(app) {
+export function registerRoutes(app, store) {
   app.post('/tools/:name', (req, res) => {
     const tool = tools.get(req.params.name);
     if (!tool) {
@@ -26,7 +25,7 @@ export function registerRoutes(app) {
       // Identity validation lives in resolveCaller so there is one rule set.
       const db = store.getDb();
       const caller = resolveCaller(db, callerId, role);
-      const data = tool.handler(args, { caller, db, nowMs: store.getNowMs() });
+      const data = tool.handler(args, { caller, db, nowMs: store.getNowMs(), store });
       return res.json({ ok: true, data });
     } catch (err) {
       if (err instanceof ToolError) {
