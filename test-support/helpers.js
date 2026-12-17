@@ -5,6 +5,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import assert from 'node:assert/strict';
 import request from 'supertest';
 import { createApp } from '../src/app.js';
 
@@ -48,4 +49,32 @@ export function collectKeys(value, keys = new Set()) {
     }
   }
   return keys;
+}
+
+const ALLOWED_ERROR_CODES = new Set(['forbidden', 'not_found', 'invalid_request', 'needs_clarification']);
+
+/** Assert a successful tool call (HTTP 200 + ok:true) and return its data. */
+export function expectOk(res) {
+  assert.equal(res.status, 200, `unexpected HTTP ${res.status}: ${JSON.stringify(res.body)}`);
+  assert.equal(res.body.ok, true, JSON.stringify(res.body));
+  return res.body.data;
+}
+
+/**
+ * Assert the shared error envelope (HTTP 200 by default; pass a status for
+ * 404/400 contract cases), optionally pin the code, and return the code.
+ */
+export function expectError(res, code, status = 200) {
+  assert.equal(res.status, status, `unexpected HTTP ${res.status}: ${JSON.stringify(res.body)}`);
+  assert.deepEqual(Object.keys(res.body).sort(), ['error', 'ok'], JSON.stringify(res.body));
+  assert.equal(res.body.ok, false, JSON.stringify(res.body));
+
+  const error = res.body.error;
+  assert.ok(error && typeof error === 'object', 'error must be an object');
+  assert.ok(ALLOWED_ERROR_CODES.has(error.code), `unexpected code: ${error.code}`);
+  assert.equal(typeof error.message, 'string');
+  assert.ok(error.message.trim().length > 0, 'error message must be non-empty');
+
+  if (code !== undefined) assert.equal(error.code, code);
+  return error.code;
 }

@@ -3,27 +3,13 @@
 
 import { test, beforeEach, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { call, reset, cleanupLog, collectKeys } from '../test-support/helpers.js';
+import { call, reset, cleanupLog, collectKeys, expectOk, expectError } from '../test-support/helpers.js';
 
 beforeEach(async () => {
   await reset();
 });
 
 after(() => cleanupLog());
-
-/** Assert a successful tool call and return its data. */
-function ok(res) {
-  assert.equal(res.status, 200);
-  assert.equal(res.body.ok, true, JSON.stringify(res.body));
-  return res.body.data;
-}
-
-/** Assert a failed tool call (HTTP 200 + envelope) and return its code. */
-function errorCode(res) {
-  assert.equal(res.status, 200);
-  assert.equal(res.body.ok, false, JSON.stringify(res.body));
-  return res.body.error.code;
-}
 
 const CROSS_SCOPE = [
   // parent asking for another family's child
@@ -38,7 +24,7 @@ test('cross-scope access is forbidden for every student-scoped read tool', async
   for (const [callerId, role, studentId] of CROSS_SCOPE) {
     for (const tool of ['get_roadmap', 'list_sessions', 'get_progress']) {
       const res = await call(tool, { caller_id: callerId, role, args: { student_id: studentId } });
-      assert.equal(errorCode(res), 'forbidden', `${tool} as ${role} ${callerId} for ${studentId}`);
+      assert.equal(expectError(res), 'forbidden', `${tool} as ${role} ${callerId} for ${studentId}`);
     }
   }
 });
@@ -50,14 +36,14 @@ test('cross-scope access is forbidden for the action tools', async () => {
       role,
       args: { student_id: studentId, reason: 'privacy_check', summary: 'cross-scope probe' },
     });
-    assert.equal(errorCode(escalate), 'forbidden', `escalate_to_coach as ${role} ${callerId} for ${studentId}`);
+    assert.equal(expectError(escalate), 'forbidden', `escalate_to_coach as ${role} ${callerId} for ${studentId}`);
 
     const feedback = await call('log_feedback', {
       caller_id: callerId,
       role,
       args: { student_id: studentId, text: 'cross-scope probe' },
     });
-    assert.equal(errorCode(feedback), 'forbidden', `log_feedback as ${role} ${callerId} for ${studentId}`);
+    assert.equal(expectError(feedback), 'forbidden', `log_feedback as ${role} ${callerId} for ${studentId}`);
   }
 });
 
@@ -68,11 +54,11 @@ test("reschedule_session on another family's session is forbidden", async () => 
     role: 'parent',
     args: { session_id: 'S001', new_datetime: '2026-12-28T17:30:00+05:30' },
   });
-  assert.equal(errorCode(res), 'forbidden');
+  assert.equal(expectError(res), 'forbidden');
 });
 
 async function roster(callerId, role, args = {}) {
-  const data = ok(await call('list_students', { caller_id: callerId, role, args }));
+  const data = expectOk(await call('list_students', { caller_id: callerId, role, args }));
   return data.students.map((s) => s.student_id).sort();
 }
 
@@ -92,7 +78,7 @@ test('list_students name filter cannot reach outside the roster', async () => {
 
 test('a paused student stays visible to their assigned coach with paused status', async () => {
   const res = await call('list_students', { caller_id: 'C03', role: 'coach', args: {} });
-  const students = ok(res).students;
+  const students = expectOk(res).students;
   assert.deepEqual(
     students.map((s) => s.student_id),
     ['ST004', 'ST007', 'ST010', 'ST013', 'ST015'],
@@ -108,7 +94,7 @@ test('unknown or mismatched caller identities are refused', async () => {
   ];
   for (const [callerId, role] of cases) {
     const res = await call('list_students', { caller_id: callerId, role, args: {} });
-    assert.equal(errorCode(res), 'forbidden', `${callerId} as ${role}`);
+    assert.equal(expectError(res), 'forbidden', `${callerId} as ${role}`);
   }
 });
 
@@ -122,7 +108,7 @@ test('responses never carry private fields or contact details', async () => {
   for (const [callerId, role] of callers) {
     for (const tool of ['get_roadmap', 'list_sessions', 'get_progress']) {
       const res = await call(tool, { caller_id: callerId, role, args: { student_id: 'ST008' } });
-      ok(res);
+      expectOk(res);
 
       const keys = collectKeys(res.body);
       for (const key of privateKeys) {

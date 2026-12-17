@@ -4,7 +4,7 @@
 
 import { test, beforeEach, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { call, reset, readLog, cleanupLog } from '../test-support/helpers.js';
+import { call, reset, readLog, cleanupLog, expectError } from '../test-support/helpers.js';
 
 beforeEach(async () => {
   await reset();
@@ -29,13 +29,6 @@ async function useSt006MonthlyAllowance() {
 
 const sessions = (res) => res.body.data.sessions;
 const ids = (res) => sessions(res).map((s) => s.session_id);
-
-function expectError(res, code) {
-  assert.equal(res.body.ok, false);
-  assert.equal(res.body.error.code, code);
-  assert.equal(typeof res.body.error.message, 'string');
-  assert.ok(res.body.error.message.length > 0);
-}
 
 function assertSortedByStart(rows) {
   for (let i = 1; i < rows.length; i++) {
@@ -169,6 +162,20 @@ test('rescheduling onto another session of the same student needs clarification'
 });
 
 // --- reschedule: current FAQ F017 policy ------------------------------------
+
+test('lowercase t/z and a compact offset are accepted ISO 8601 forms', async () => {
+  const first = await reschedule('P014', 'parent', {
+    session_id: 'S005',
+    new_datetime: '2026-12-28t12:00:00z',
+  });
+  assert.equal(first.body.ok, true, JSON.stringify(first.body));
+
+  const second = await reschedule('P014', 'parent', {
+    session_id: 'S005',
+    new_datetime: '2026-12-29T11:00:00+0530',
+  });
+  assert.equal(second.body.ok, true, JSON.stringify(second.body));
+});
 
 test('a new_datetime exactly 12 hours ahead is allowed (inclusive boundary)', async () => {
   const boundary = '2026-12-21T22:00:00+05:30';

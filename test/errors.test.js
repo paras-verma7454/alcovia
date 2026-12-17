@@ -3,11 +3,8 @@
 // tools/routes (404) and unparseable JSON (400) change the status.
 
 import { test, beforeEach, after } from 'node:test';
-import assert from 'node:assert/strict';
 import request from 'supertest';
-import { app, call, reset, cleanupLog } from '../test-support/helpers.js';
-
-const ALLOWED_CODES = ['forbidden', 'not_found', 'invalid_request', 'needs_clarification'];
+import { app, call, reset, cleanupLog, expectError } from '../test-support/helpers.js';
 
 beforeEach(async () => {
   await reset();
@@ -15,28 +12,12 @@ beforeEach(async () => {
 
 after(() => cleanupLog());
 
-/** Assert the failure envelope shape and return the error code. */
-function assertErrorEnvelope(body) {
-  assert.equal(body.ok, false, JSON.stringify(body));
-  assert.deepEqual(Object.keys(body).sort(), ['error', 'ok']);
-  assert.ok(body.error && typeof body.error === 'object', 'error must be an object');
-  assert.ok(ALLOWED_CODES.includes(body.error.code), `unexpected code: ${body.error.code}`);
-  assert.equal(typeof body.error.message, 'string');
-  assert.ok(body.error.message.trim().length > 0, 'error message must be non-empty');
-  return body.error.code;
-}
-
 test('unknown tool name returns HTTP 404 with a not_found envelope', async () => {
-  const res = await call('no_such_tool', {});
-  assert.equal(res.status, 404);
-  assert.equal(assertErrorEnvelope(res.body), 'not_found');
-  assert.equal(typeof res.body.error.message, 'string');
+  expectError(await call('no_such_tool', {}), 'not_found', 404);
 });
 
 test('unknown route returns HTTP 404 with the same envelope', async () => {
-  const res = await request(app).get('/nope');
-  assert.equal(res.status, 404);
-  assert.equal(assertErrorEnvelope(res.body), 'not_found');
+  expectError(await request(app).get('/nope'), 'not_found', 404);
 });
 
 test('malformed JSON body returns HTTP 400 with invalid_request', async () => {
@@ -44,8 +25,7 @@ test('malformed JSON body returns HTTP 400 with invalid_request', async () => {
     .post('/tools/list_students')
     .set('Content-Type', 'application/json')
     .send('{bad');
-  assert.equal(res.status, 400);
-  assert.equal(assertErrorEnvelope(res.body), 'invalid_request');
+  expectError(res, 'invalid_request', 400);
 });
 
 test('missing or invalid request fields are invalid_request', async () => {
@@ -56,9 +36,7 @@ test('missing or invalid request fields are invalid_request', async () => {
     { caller_id: 'P001', role: 'parent', args: [] }, // args must be an object
   ];
   for (const body of bodies) {
-    const res = await call('list_students', body);
-    assert.equal(res.status, 200);
-    assert.equal(assertErrorEnvelope(res.body), 'invalid_request', JSON.stringify(body));
+    expectError(await call('list_students', body), 'invalid_request');
   }
 });
 
@@ -68,16 +46,14 @@ test('unknown student is not_found while an existing out-of-scope student is for
     role: 'parent',
     args: { student_id: 'ST999' },
   });
-  assert.equal(unknown.status, 200);
-  assert.equal(assertErrorEnvelope(unknown.body), 'not_found');
+  expectError(unknown, 'not_found');
 
   const outOfScope = await call('get_roadmap', {
     caller_id: 'P001',
     role: 'parent',
     args: { student_id: 'ST002' },
   });
-  assert.equal(outOfScope.status, 200);
-  assert.equal(assertErrorEnvelope(outOfScope.body), 'forbidden');
+  expectError(outOfScope, 'forbidden');
 });
 
 test('unknown session id is not_found', async () => {
@@ -86,8 +62,7 @@ test('unknown session id is not_found', async () => {
     role: 'parent',
     args: { session_id: 'S999', new_datetime: '2026-12-28T17:30:00+05:30' },
   });
-  assert.equal(res.status, 200);
-  assert.equal(assertErrorEnvelope(res.body), 'not_found');
+  expectError(res, 'not_found');
 });
 
 test('every failure uses one of the four codes with a readable message', async () => {
@@ -106,8 +81,6 @@ test('every failure uses one of the four codes with a readable message', async (
     ['search_faqs', { caller_id: 'P001', role: 'parent', args: { query: '   ' } }, 200],
   ];
   for (const [tool, body, status] of cases) {
-    const res = await call(tool, body);
-    assert.equal(res.status, status, `${tool} ${JSON.stringify(body)}`);
-    assertErrorEnvelope(res.body);
+    expectError(await call(tool, body), undefined, status);
   }
 });

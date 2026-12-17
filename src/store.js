@@ -5,7 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { normId, cleanName, normName, toIsoDate, parseInstant } from './normalize.js';
+import { normId, cleanName, normName, toIsoDate, parseInstant, dateInTimeZone } from './normalize.js';
 
 // Defaults are anchored to the project root, not process.cwd(), so the server
 // works when started as `node <path>/src/server.js` from any directory.
@@ -27,6 +27,22 @@ function readJson(name) {
 
 function build() {
   const meta = readJson('meta.json');
+
+  // meta.now is the only clock and meta.timezone is the only timezone; fail
+  // loudly at startup instead of silently comparing against null or throwing
+  // a RangeError on the first winter-break check.
+  const nowMs = parseInstant(meta.now);
+  if (nowMs === null) {
+    throw new Error(`data/meta.json "now" must be an ISO datetime with an offset, got: ${JSON.stringify(meta.now)}`);
+  }
+  if (typeof meta.timezone !== 'string' || !meta.timezone.trim()) {
+    throw new Error('data/meta.json "timezone" must be an IANA time zone name.');
+  }
+  try {
+    dateInTimeZone(nowMs, meta.timezone);
+  } catch {
+    throw new Error(`data/meta.json "timezone" is not a valid IANA time zone: ${meta.timezone}`);
+  }
 
   const students = readJson('students.json').map((s) => ({
     ...s,
@@ -89,7 +105,7 @@ function build() {
   }
   const faqs = [...faqByQuestion.values()];
 
-  return { meta, nowMs: parseInstant(meta.now), students, parents, coaches, roadmaps, sessions, progressLogs, faqs };
+  return { meta, nowMs, students, parents, coaches, roadmaps, sessions, progressLogs, faqs };
 }
 
 function truncateLog() {
@@ -130,6 +146,34 @@ export function findRoadmap(studentId) {
   return db.roadmaps.find((r) => r.student_id === studentId);
 }
 
+// Derived timeline rules live beside the normalized fields they read
+// (startMs, parsedDate) so every tool shares one definition.
+
+/** Upcoming = scheduled AND starting at or after now. Everything else is past. */
+export function isUpcomingSession(session, nowMs) {
+  return session.status === 'scheduled' && session.startMs !== null && session.startMs >= nowMs;
+}
+
+/** Ascending by start instant, undated rows last, session_id as the tie-break. */
+export function compareSessionsByStart(a, b) {
+  if (a.startMs === null || b.startMs === null) {
+    if (a.startMs !== b.startMs) return a.startMs === null ? 1 : -1;
+  } else if (a.startMs !== b.startMs) {
+    return a.startMs - b.startMs;
+  }
+  return a.session_id < b.session_id ? -1 : a.session_id > b.session_id ? 1 : 0;
+}
+
+/** Ascending by parsed date, undated rows last, log_id as the tie-break. */
+export function compareProgressByDate(a, b) {
+  if (a.parsedDate === null || b.parsedDate === null) {
+    if (a.parsedDate !== b.parsedDate) return a.parsedDate === null ? 1 : -1;
+  } else if (a.parsedDate !== b.parsedDate) {
+    return a.parsedDate < b.parsedDate ? -1 : 1;
+  }
+  return a.log_id < b.log_id ? -1 : a.log_id > b.log_id ? 1 : 0;
+}
+
 /** Replace a session with an updated copy so no held reference is mutated in place. */
 export function updateSession(id, patch) {
   const index = db.sessions.findIndex((s) => s.session_id === id);
@@ -159,7 +203,19 @@ export function getMonthlyRescheduleCount(monthKey, studentId) {
 }
 
 /** Record one successful reschedule against the student's monthly allowance. */
-export function recordReschedule(monthKey, studentId) {
+function recordReschedule(monthKey, studentId) {
   const key = `${monthKey}|${studentId}`;
   rescheduleCounts.set(key, (rescheduleCounts.get(key) ?? 0) + 1);
+}
+
+/**
+ * Commit one successful reschedule. The log append is the only fallible step,
+ * so it runs first: if it throws, the session and the allowance are untouched.
+ * The in-memory updates after it cannot fail.
+ */
+export function commitReschedule({ entry, sessionId, start, monthKey, studentId }) {
+  appendAction(entry);
+  const updated = updateSession(sessionId, { start });
+  recordReschedule(monthKey, studentId);
+  return updated;
 }

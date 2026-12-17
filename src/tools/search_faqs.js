@@ -45,9 +45,14 @@ function tokenize(text) {
     .filter((t) => t.length >= MIN_TOKEN_LENGTH && !STOPWORDS.has(t));
 }
 
-/** Entries with audience "internal" are visible to coaches only. */
+/**
+ * Audience allowlist: "all" reaches everyone, "internal" only coaches.
+ * Unknown audience values are hidden from everyone (fail closed) so a typo or
+ * a new audience cannot leak internal content to families.
+ */
 function isVisible(faq, caller) {
-  return faq.audience !== 'internal' || caller.role === 'coach';
+  if (faq.audience === 'internal') return caller.role === 'coach';
+  return faq.audience === 'all';
 }
 
 function scoreFaq(faq, queryTokens) {

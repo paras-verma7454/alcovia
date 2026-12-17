@@ -5,7 +5,7 @@
 import fs from 'node:fs';
 import { test, beforeEach, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { call, reset, cleanupLog } from '../test-support/helpers.js';
+import { call, reset, cleanupLog, expectError } from '../test-support/helpers.js';
 
 const sampleCalls = JSON.parse(fs.readFileSync(new URL('../data/sample_calls.json', import.meta.url), 'utf8'));
 const progressSample = sampleCalls.find((c) => c.tool === 'get_progress');
@@ -17,13 +17,6 @@ after(() => cleanupLog());
 
 const progress = (callerId, role, args) => call('get_progress', { caller_id: callerId, role, args });
 const entries = (res) => res.body.data.entries;
-
-function expectError(res, code) {
-  assert.equal(res.body.ok, false);
-  assert.equal(res.body.error.code, code);
-  assert.equal(typeof res.body.error.message, 'string');
-  assert.ok(res.body.error.message.length > 0);
-}
 
 test('replays the sample get_progress call exactly (P012 / ST012)', async () => {
   const res = await progress('P012', 'parent', { student_id: 'ST012', from: '2026-11-01', to: '2026-12-21' });

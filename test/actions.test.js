@@ -6,7 +6,7 @@
 import { test, beforeEach, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { call, reset, readLog, cleanupLog } from '../test-support/helpers.js';
+import { call, reset, readLog, cleanupLog, expectOk } from '../test-support/helpers.js';
 
 // meta.json fixes "now" at this instant.
 const NOW = '2026-12-21T10:00:00+05:30';
@@ -18,11 +18,6 @@ beforeEach(async () => {
   await reset();
 });
 after(() => cleanupLog());
-
-function assertOk(res) {
-  assert.equal(res.body.ok, true, JSON.stringify(res.body));
-  return res.body.data;
-}
 
 const reschedule = (callerId) =>
   call('reschedule_session', {
@@ -55,13 +50,13 @@ async function listSessions(callerId, studentId) {
     role: 'parent',
     args: { student_id: studentId },
   });
-  return assertOk(res).sessions;
+  return expectOk(res).sessions;
 }
 
 test('each successful action appends exactly one log line stamped with meta.now', async () => {
-  assertOk(await reschedule('P014')); // S005 belongs to ST014
-  assertOk(await escalate('P009', 'ST009'));
-  assertOk(await feedback());
+  expectOk(await reschedule('P014')); // S005 belongs to ST014
+  expectOk(await escalate('P009', 'ST009'));
+  expectOk(await feedback());
 
   const log = readLog();
   assert.equal(log.length, 3, 'one line per successful action, no more no less');
@@ -76,7 +71,7 @@ test('each successful action appends exactly one log line stamped with meta.now'
 });
 
 test('a refused call appends nothing to the log', async () => {
-  assertOk(await escalate('P009', 'ST009'));
+  expectOk(await escalate('P009', 'ST009'));
   const before = readLog().length;
   assert.equal(before, 1);
 
@@ -89,21 +84,21 @@ test('a refused call appends nothing to the log', async () => {
 });
 
 test('action ids increment and reset restores them', async () => {
-  assert.equal(assertOk(await escalate('P009', 'ST009')).task.task_id, 'T-0001');
-  assert.equal(assertOk(await escalate('P009', 'ST009')).task.task_id, 'T-0002');
-  assert.equal(assertOk(await feedback()).feedback.feedback_id, 'FB-0001');
-  assert.equal(assertOk(await feedback()).feedback.feedback_id, 'FB-0002');
+  assert.equal(expectOk(await escalate('P009', 'ST009')).task.task_id, 'T-0001');
+  assert.equal(expectOk(await escalate('P009', 'ST009')).task.task_id, 'T-0002');
+  assert.equal(expectOk(await feedback()).feedback.feedback_id, 'FB-0001');
+  assert.equal(expectOk(await feedback()).feedback.feedback_id, 'FB-0002');
 
   await reset();
 
-  assert.equal(assertOk(await escalate('P009', 'ST009')).task.task_id, 'T-0001');
+  assert.equal(expectOk(await escalate('P009', 'ST009')).task.task_id, 'T-0001');
   const log = readLog();
   assert.equal(log.length, 1);
   assert.equal(log[0].result_id, 'T-0001');
 });
 
 test('reset truncates the log and restores a rescheduled session', async () => {
-  assertOk(await reschedule('P014'));
+  expectOk(await reschedule('P014'));
 
   let sessions = await listSessions('P014', 'ST014');
   assert.equal(sessions.find((s) => s.session_id === 'S005').start, NEW_TIME);
@@ -120,6 +115,6 @@ test('escalation returns the coach recorded for the student in data/students.jso
   const students = JSON.parse(fs.readFileSync(new URL('../data/students.json', import.meta.url), 'utf8'));
   const st009 = students.find((s) => s.student_id.trim().toUpperCase() === 'ST009');
 
-  const data = assertOk(await escalate('P009', 'ST009'));
+  const data = expectOk(await escalate('P009', 'ST009'));
   assert.equal(data.task.coach_id, st009.coach_id);
 });

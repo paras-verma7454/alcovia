@@ -8,6 +8,7 @@ import { invalid } from '../errors.js';
 import { assertStudentAccess } from '../identity.js';
 import { parseIsoDateArg } from '../normalize.js';
 import { projectProgress } from '../project.js';
+import { compareProgressByDate } from '../store.js';
 
 /** Strict YYYY-MM-DD argument parser: undefined -> null, bad value -> invalid. */
 function parseRangeArg(value, name) {
@@ -15,16 +16,6 @@ function parseRangeArg(value, name) {
   const parsed = parseIsoDateArg(value);
   if (parsed === null) throw invalid(`${name} must be a date in YYYY-MM-DD format.`);
   return parsed;
-}
-
-// Ascending by date, undated rows last, log_id as the tie-break.
-function byDate(a, b) {
-  if (a.parsedDate === null || b.parsedDate === null) {
-    if (a.parsedDate !== b.parsedDate) return a.parsedDate === null ? 1 : -1;
-  } else if (a.parsedDate !== b.parsedDate) {
-    return a.parsedDate < b.parsedDate ? -1 : 1;
-  }
-  return a.log_id < b.log_id ? -1 : a.log_id > b.log_id ? 1 : 0;
 }
 
 export default {
@@ -66,7 +57,7 @@ export default {
         if (l.parsedDate === null) return false;
         return (from === null || l.parsedDate >= from) && (to === null || l.parsedDate <= to);
       })
-      .sort(byDate);
+      .sort(compareProgressByDate);
     return { entries: rows.map(projectProgress) };
   },
 };

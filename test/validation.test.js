@@ -7,7 +7,7 @@ import { test, beforeEach, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import request from 'supertest';
-import { app, call, reset, readLog, cleanupLog } from '../test-support/helpers.js';
+import { app, call, reset, readLog, cleanupLog, expectError } from '../test-support/helpers.js';
 
 const sampleCalls = JSON.parse(fs.readFileSync(new URL('../data/sample_calls.json', import.meta.url), 'utf8'));
 
@@ -17,11 +17,7 @@ beforeEach(async () => {
 after(() => cleanupLog());
 
 function expectInvalid(res, context) {
-  assert.equal(res.status, 200, `${context}: unexpected HTTP ${res.status}`);
-  assert.equal(res.body.ok, false, `${context}: ${JSON.stringify(res.body)}`);
-  assert.equal(res.body.error.code, 'invalid_request', context);
-  assert.equal(typeof res.body.error.message, 'string');
-  assert.ok(res.body.error.message.trim().length > 0, `${context}: empty message`);
+  assert.equal(expectError(res), 'invalid_request', context);
 }
 
 async function schemasByTool() {

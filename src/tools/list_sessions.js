@@ -5,20 +5,7 @@
 
 import { assertStudentAccess } from '../identity.js';
 import { projectSession } from '../project.js';
-
-// Upcoming = scheduled AND starting at or after now. Everything else is past:
-// completed, cancelled, or scheduled-but-stale (S006's status was never updated).
-const isUpcoming = (s, nowMs) => s.status === 'scheduled' && s.startMs !== null && s.startMs >= nowMs;
-
-// Ascending by start instant, undated rows last, session_id as the tie-break.
-function byStart(a, b) {
-  if (a.startMs === null || b.startMs === null) {
-    if (a.startMs !== b.startMs) return a.startMs === null ? 1 : -1;
-  } else if (a.startMs !== b.startMs) {
-    return a.startMs - b.startMs;
-  }
-  return a.session_id < b.session_id ? -1 : a.session_id > b.session_id ? 1 : 0;
-}
+import { isUpcomingSession, compareSessionsByStart } from '../store.js';
 
 export default {
   name: 'list_sessions',
@@ -49,9 +36,9 @@ export default {
       .filter((s) => s.student_id === id)
       .filter((s) => {
         if (status === undefined) return true;
-        return status === 'upcoming' ? isUpcoming(s, ctx.nowMs) : !isUpcoming(s, ctx.nowMs);
+        return status === 'upcoming' ? isUpcomingSession(s, ctx.nowMs) : !isUpcomingSession(s, ctx.nowMs);
       })
-      .sort(byStart);
+      .sort(compareSessionsByStart);
     return { sessions: rows.map(projectSession) };
   },
 };

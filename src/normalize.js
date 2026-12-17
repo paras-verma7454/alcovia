@@ -61,7 +61,12 @@ export function parseIsoDateArg(v) {
  */
 export function parseInstant(v) {
   if (typeof v !== 'string') return null;
-  const s = v.trim();
+  // Accept common valid ISO 8601 spellings: lowercase t/z and a compact offset.
+  const s = v
+    .trim()
+    .replace(/^(\d{4}-\d{2}-\d{2})[tT]/, '$1T')
+    .replace(/z$/i, 'Z')
+    .replace(/([+-]\d{2})(\d{2})$/, '$1:$2');
   const m = OFFSET_DATETIME.exec(s);
   if (!m) return null;
   const [, year, month, day, hour, minute, second] = m;

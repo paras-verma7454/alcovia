@@ -6,7 +6,7 @@ import { test, beforeEach, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import request from 'supertest';
-import { app, call, reset, cleanupLog } from '../test-support/helpers.js';
+import { app, call, reset, cleanupLog, expectOk } from '../test-support/helpers.js';
 
 const readData = (name) =>
   JSON.parse(fs.readFileSync(new URL(`../data/${name}`, import.meta.url), 'utf8'));
@@ -28,11 +28,7 @@ beforeEach(async () => {
 after(() => cleanupLog());
 
 test('GET /tools lists exactly the eight assignment tools with strict schemas', async () => {
-  const res = await request(app).get('/tools');
-  assert.equal(res.status, 200);
-  assert.equal(res.body.ok, true);
-
-  const tools = res.body.data.tools;
+  const tools = expectOk(await request(app).get('/tools')).tools;
   assert.equal(tools.length, 8);
   assert.deepEqual(tools.map((t) => t.name).sort(), Object.keys(EXPECTED_REQUIRED).sort());
 
@@ -58,14 +54,12 @@ test('GET /tools lists exactly the eight assignment tools with strict schemas', 
 // (reschedule mutates S005; task/feedback ids are deterministic after reset).
 for (const sample of readData('sample_calls.json')) {
   test(`sample call replays: ${sample.tool}`, async () => {
-    const res = await call(sample.tool, sample.request);
-    assert.equal(res.status, 200);
-    assert.equal(res.body.ok, true, JSON.stringify(res.body));
+    const data = expectOk(await call(sample.tool, sample.request));
 
     if (sample.tool === 'search_faqs') {
       // The sample's note allows extra relevant results after the top hit, so
       // only the best match and the audience rules are contractual.
-      const results = res.body.data.results;
+      const results = data.results;
       assert.ok(results.length >= 1);
       assert.equal(results[0].faq_id, 'F004');
 
@@ -76,7 +70,7 @@ for (const sample of readData('sample_calls.json')) {
         assert.notEqual(source.audience, 'internal', `teen caller must not receive internal FAQ ${result.faq_id}`);
       }
     } else {
-      assert.deepEqual(res.body.data, sample.response.data);
+      assert.deepEqual(data, sample.response.data);
     }
   });
 }

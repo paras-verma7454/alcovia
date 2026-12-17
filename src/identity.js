@@ -44,10 +44,12 @@ export function assertStudentAccess(db, caller, studentId) {
     throw invalid('student_id is required.');
   }
   const id = normId(studentId);
-  if (caller.studentIds.has(id)) return id;
+  // Existence is checked before scope: a scoped id must still name a real
+  // student, or downstream code would dereference a missing record.
   const exists = db.students.some((s) => s.student_id === id);
-  if (exists) throw forbidden(`You do not have access to student ${id}.`);
-  throw notFound(`No student with id ${id}.`);
+  if (!exists) throw notFound(`No student with id ${id}.`);
+  if (caller.studentIds.has(id)) return id;
+  throw forbidden(`You do not have access to student ${id}.`);
 }
 
 /** Access check for a session: the caller must be able to act for its student. */

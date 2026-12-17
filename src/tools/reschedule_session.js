@@ -3,39 +3,30 @@
 
 import {
   findSession,
-  updateSession,
-  appendAction,
   getNowIso,
   getMonthlyRescheduleCount,
-  recordReschedule,
+  isUpcomingSession,
+  commitReschedule,
 } from '../store.js';
 import { assertSessionAccess } from '../identity.js';
-import { normId, parseInstant, dateInTimeZone } from '../normalize.js';
+import { normId, parseInstant } from '../normalize.js';
 import { invalid, notFound, clarify } from '../errors.js';
 import { projectSession } from '../project.js';
+import {
+  RESCHEDULE_POLICY,
+  NOTICE_MS,
+  sessionDurationMs,
+  overlaps,
+  monthKeyOf,
+  winterBreakDate,
+} from '../reschedulePolicy.js';
 
-// Current reschedule policy (FAQ F017, the newest entry superseding F002):
-// at least 12 hours' notice, and at most 3 reschedules per student per month.
-// FAQ F016: no sessions from 30 December to 3 January, inclusive.
-const MINUTE_MS = 60 * 1000;
-const HOUR_MS = 60 * MINUTE_MS;
-const NOTICE_MS = 12 * HOUR_MS;
-const DEFAULT_DURATION_MIN = 45;
-const MAX_RESCHEDULES_PER_MONTH = 3;
-const WINTER_BLACKOUT_MM_DD = new Set(['12-30', '12-31', '01-01', '01-02', '01-03']);
-
-const durationMs = (session) =>
-  (Number.isFinite(session.duration_min) && session.duration_min > 0
-    ? session.duration_min
-    : DEFAULT_DURATION_MIN) * MINUTE_MS;
-
-// Half-open intervals [start, end): sessions that merely touch endpoints do not overlap.
-const overlaps = (aStart, aEnd, bStart, bEnd) => aStart < bEnd && bStart < aEnd;
+const { noticeHours, maxReschedulesPerMonth, winterBreak } = RESCHEDULE_POLICY;
 
 export default {
   name: 'reschedule_session',
   description:
-    'Move one scheduled session to a new date and time. Only sessions of students the authenticated caller may act for can be moved (a teen\'s own, a parent\'s children, a coach\'s assigned students). Current policy (FAQ F017): at least 12 hours\' notice before the session\'s current start and before new_datetime, and at most 3 successful reschedules per student per calendar month; moving the same session again counts again. FAQ F016: new_datetime must not fall on 30 December through 3 January in the programme timezone (Asia/Kolkata), whatever offset the datetime is written in. new_datetime must be ISO 8601 with an offset and must differ from the current start. Errors: not_found = unknown session id; forbidden = session outside the caller\'s scope; invalid_request = bad or under-12-hour datetime, a completed/cancelled/past/<12h-away session, a datetime in the winter break, a no-op move to the current start, or the monthly limit is reached; needs_clarification = the new time overlaps another scheduled session for this student or for the same mentor. Refusals do not mutate state, write the log, or use the allowance.',
+    `Move one scheduled session to a new date and time. Only sessions of students the authenticated caller may act for can be moved (a teen's own, a parent's children, a coach's assigned students). Current policy (FAQ F017): at least ${noticeHours} hours' notice before the session's current start and before new_datetime, and at most ${maxReschedulesPerMonth} successful reschedules per student per calendar month; moving the same session again counts again. FAQ F016: new_datetime must not fall on the winter break (${winterBreak.label}) in the programme timezone, whatever offset the datetime is written in. new_datetime must be ISO 8601 with an offset and must differ from the current start. Errors: not_found = unknown session id; forbidden = session outside the caller's scope; invalid_request = bad or under-${noticeHours}-hour datetime, a completed/cancelled/past/<${noticeHours}h-away session, a datetime in the winter break, a no-op move to the current start, or the monthly limit is reached; needs_clarification = the new time overlaps another scheduled session for this student or for the same mentor. Refusals do not mutate state, write the log, or use the allowance.`,
   input_schema: {
     type: 'object',
     properties: {
@@ -45,7 +36,7 @@ export default {
       },
       new_datetime: {
         type: 'string',
-        description: 'New start as ISO 8601 with an offset, e.g. "2026-12-28T17:30:00+05:30". Must be at least 12 hours from now, not equal to the current start, and not on 30 Dec-3 Jan.',
+        description: `New start as ISO 8601 with an offset, e.g. "2026-12-28T17:30:00+05:30". Must be at least ${noticeHours} hours from now, not equal to the current start, and not on the winter break (${winterBreak.label}).`,
       },
     },
     required: ['session_id', 'new_datetime'],
@@ -75,42 +66,43 @@ export default {
       throw invalid(`Session ${sessionId} has no usable start time and cannot be rescheduled.`);
     }
     const earliestStartMs = ctx.nowMs + NOTICE_MS;
-    if (session.startMs < ctx.nowMs) {
+    if (!isUpcomingSession(session, ctx.nowMs)) {
       throw invalid(`Session ${sessionId} already took place; it cannot be rescheduled.`);
     }
     if (session.startMs < earliestStartMs) {
-      throw invalid(`Session ${sessionId} starts in less than 12 hours; current policy requires at least 12 hours' notice.`);
+      throw invalid(`Session ${sessionId} starts in less than ${noticeHours} hours; current policy requires at least ${noticeHours} hours' notice.`);
     }
     if (instant <= ctx.nowMs) throw invalid('new_datetime must be in the future.');
     if (instant < earliestStartMs) {
-      throw invalid('new_datetime must be at least 12 hours from now under the current reschedule policy.');
+      throw invalid(`new_datetime must be at least ${noticeHours} hours from now under the current reschedule policy.`);
     }
     if (instant === session.startMs) {
       throw invalid('new_datetime is the same as the session\'s current start; the session would not change.');
     }
 
     const timeZone = ctx.db.meta.timezone;
-    const localDate = dateInTimeZone(instant, timeZone);
-    if (WINTER_BLACKOUT_MM_DD.has(localDate.slice(5))) {
-      throw invalid(`new_datetime falls on ${localDate} in ${timeZone}; there are no sessions from 30 December to 3 January (FAQ F016).`);
+    const breakDate = winterBreakDate(instant, timeZone);
+    if (breakDate !== null) {
+      throw invalid(`new_datetime falls on ${breakDate} in ${timeZone}; there are no sessions from ${winterBreak.label} (FAQ F016).`);
     }
 
-    // meta.now carries the programme's offset, so its YYYY-MM is the local month.
-    const monthKey = getNowIso().slice(0, 7);
-    if (getMonthlyRescheduleCount(monthKey, session.student_id) >= MAX_RESCHEDULES_PER_MONTH) {
+    // The allowance month is the programme's local calendar month, using the
+    // same timezone conversion as the winter-break check.
+    const monthKey = monthKeyOf(ctx.nowMs, timeZone);
+    if (getMonthlyRescheduleCount(monthKey, session.student_id) >= maxReschedulesPerMonth) {
       throw invalid(
-        `Student ${session.student_id} has already used the limit of ${MAX_RESCHEDULES_PER_MONTH} reschedules in ${monthKey}.`,
+        `Student ${session.student_id} has already used the limit of ${maxReschedulesPerMonth} reschedules in ${monthKey}.`,
       );
     }
 
-    const candidateEnd = instant + durationMs(session);
+    const candidateEnd = instant + sessionDurationMs(session);
     const sameStudentCollision = ctx.db.sessions.find(
       (s) =>
         s.session_id !== sessionId &&
         s.student_id === session.student_id &&
         s.status === 'scheduled' &&
         s.startMs !== null &&
-        overlaps(instant, candidateEnd, s.startMs, s.startMs + durationMs(s)),
+        overlaps(instant, candidateEnd, s.startMs, s.startMs + sessionDurationMs(s)),
     );
     if (sameStudentCollision) {
       throw clarify(
@@ -124,23 +116,27 @@ export default {
         s.mentor_id === session.mentor_id &&
         s.status === 'scheduled' &&
         s.startMs !== null &&
-        overlaps(instant, candidateEnd, s.startMs, s.startMs + durationMs(s)),
+        overlaps(instant, candidateEnd, s.startMs, s.startMs + sessionDurationMs(s)),
     );
     if (mentorCollision) {
       // Never reveal the other family's student or session id.
       throw clarify('That time overlaps another session for the student\'s mentor. Ask for a different time.');
     }
 
-    const updated = updateSession(sessionId, { start: newDatetime });
-    appendAction({
-      at: getNowIso(),
-      tool: 'reschedule_session',
-      caller_id: ctx.caller.id,
-      role: ctx.caller.role,
-      args: { session_id: sessionId, new_datetime: newDatetime },
-      result_id: sessionId,
+    const updated = commitReschedule({
+      entry: {
+        at: getNowIso(),
+        tool: 'reschedule_session',
+        caller_id: ctx.caller.id,
+        role: ctx.caller.role,
+        args: { session_id: sessionId, new_datetime: newDatetime },
+        result_id: sessionId,
+      },
+      sessionId,
+      start: newDatetime,
+      monthKey,
+      studentId: session.student_id,
     });
-    recordReschedule(monthKey, session.student_id);
     return { session: projectSession(updated) };
   },
 };

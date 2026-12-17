@@ -10,7 +10,7 @@ npm start        # http://localhost:3000 (PORT optional)
 npm test         # node:test + supertest
 ```
 
-Endpoints: `POST /tools/<tool_name>`, `GET /tools`, `POST /reset`. Default data and action-log paths resolve from the project root; `DATA_DIR` and `ACTION_LOG_PATH` override them.
+Endpoints: `POST /tools/<tool_name>`, `GET /tools`, `POST /reset`. Default data and action-log paths resolve from the project root; `DATA_DIR` and `ACTION_LOG_PATH` override them. Each server start loads the dataset fresh and truncates the action log, so a restart behaves like `POST /reset`.
 
 ## Data findings
 
@@ -25,9 +25,9 @@ Endpoints: `POST /tools/<tool_name>`, `GET /tools`, `POST /reset`. Default data 
 - **Contract**: `src/validate.js` is the single argument contract, derived from each `GET /tools` schema: `args` must be an object; unknown keys, nulls, wrong types, blank required strings and over-`maxLength` values → `invalid_request`; strings are trimmed before handlers run. Handlers do only domain checks (dates, ranges, session state). Shape validation runs before caller-scope checks.
 - **Privacy**: `src/project.js` builds every response from explicit allowlists, so new private dataset fields cannot leak.
 - **Errors/actions**: only `forbidden`, `not_found`, `invalid_request`, `needs_clarification`; HTTP 200 envelopes (404 unknown route/tool, 400 malformed JSON). Successful actions mutate live state and append to `actions_log.jsonl`; refusals leave no log, state or counter trace. `escalate_to_coach` and `log_feedback` record only and send nothing.
-- **Reschedule**: F017 requires 12h notice before the current start and `new_datetime`, and max 3 successes per student per month (in memory, cleared by `/reset`; moving the same session again counts). Refuses non-scheduled/past sessions, invalid/offset-less/under-12h times, no-op moves to the same instant, and F016 winter-break dates (30 Dec–3 Jan in `Asia/Kolkata`, including UTC inputs crossing the date). Checks 45-minute overlaps for the same student or any session of the same mentor → `needs_clarification`; touching endpoints are allowed and mentor errors hide the other family.
+- **Reschedule**: `src/reschedulePolicy.js` is the single source for the policy facts and programme-timezone helpers; the tool description, error messages, checks and monthly allowance key all derive from it. F017 requires 12h notice before the current start and `new_datetime`, and max 3 successes per student per month (in memory, cleared by `/reset`; moving the same session again counts). Refuses non-scheduled/past sessions, invalid/offset-less/under-12h times, no-op moves to the same instant, and F016 winter-break dates (30 Dec–3 Jan in `Asia/Kolkata`, including UTC inputs crossing the date). Checks 45-minute overlaps for the same student or any session of the same mentor → `needs_clarification`; touching endpoints are allowed and mentor errors hide the other family.
 - **Other**: `log_feedback` trims outer whitespace before storing; FAQ search scores question token matches 3 vs any-field matches 1, deduped, max 5 results; datetimes are echoed as supplied (trimmed).
 
 ## Tests
 
-`test/*.test.js` (9 files; shared helper in `test-support/`) covers privacy sweeps over all 33 callers and every tool, injection markers, timezone/stale/duplicate/paused handling, FAQ audience and stale winners, reschedule boundaries (12h, monthly cap, reset, no-op, winter-break UTC traps, same-student/mentor overlap privacy), strict validation including `__proto__`, action log/ids, error envelopes, `GET /tools` schemas, and exact `sample_calls.json` replays.
+`test/*.test.js` (10 files; shared helper in `test-support/`) covers privacy sweeps over all 33 callers and every tool, injection markers, timezone/stale/duplicate/paused handling, FAQ audience and stale winners, reschedule boundaries (12h, monthly cap, reset, no-op, winter-break UTC traps, same-student/mentor overlap privacy), policy timezone agreement at year boundaries, strict validation including `__proto__`, action log/ids, error envelopes, `GET /tools` schemas, and exact `sample_calls.json` replays.

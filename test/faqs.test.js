@@ -4,7 +4,8 @@
 
 import { test, beforeEach, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { call, reset, cleanupLog } from '../test-support/helpers.js';
+import { call, reset, cleanupLog, expectError } from '../test-support/helpers.js';
+import { getDb } from '../src/store.js';
 
 beforeEach(async () => {
   await reset();
@@ -14,13 +15,6 @@ after(() => cleanupLog());
 const search = (callerId, role, query) => call('search_faqs', { caller_id: callerId, role, args: { query } });
 const results = (res) => res.body.data.results;
 const faqIds = (res) => results(res).map((r) => r.faq_id);
-
-function expectError(res, code) {
-  assert.equal(res.body.ok, false);
-  assert.equal(res.body.error.code, code);
-  assert.equal(typeof res.body.error.message, 'string');
-  assert.ok(res.body.error.message.length > 0);
-}
 
 test('"how do I reschedule a session" returns the newest duplicate (F017), never F002', async () => {
   const res = await search('ST001', 'teen', 'how do I reschedule a session');
@@ -59,6 +53,23 @@ test('"how long is a mentor session" puts F004 first', async () => {
   const res = await search('ST004', 'teen', 'how long is a mentor session');
   assert.equal(res.body.ok, true);
   assert.equal(results(res)[0].faq_id, 'F004');
+});
+
+test('an unknown FAQ audience is hidden from families and coaches (fails closed)', async () => {
+  getDb().faqs.push({
+    faq_id: 'F999',
+    question: 'zzzunknown audience marker',
+    answer: 'must stay hidden',
+    category: 'misc',
+    audience: 'staff',
+    updated_at: '2026-12-21',
+  });
+
+  for (const [callerId, role] of [['P001', 'parent'], ['C01', 'coach']]) {
+    const res = await search(callerId, role, 'zzzunknown audience marker');
+    assert.equal(res.body.ok, true);
+    assert.ok(!faqIds(res).includes('F999'), `${role} must not see an unknown audience`);
+  }
 });
 
 test('an empty query is invalid_request', async () => {

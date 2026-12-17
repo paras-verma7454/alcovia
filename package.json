@@ -3,6 +3,9 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
   "description": "Tool layer for the Alcovia assistant (SDE intern take-home).",
   "scripts": {
     "start": "node src/server.js",

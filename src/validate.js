@@ -12,6 +12,17 @@ function isPlainObject(value) {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+// Every type a tool schema may declare. An unknown type is a programming
+// error (HTTP 500), not a caller error: it must not silently skip enforcement.
+const TYPE_CHECKS = {
+  string: (v) => typeof v === 'string',
+  number: (v) => typeof v === 'number' && Number.isFinite(v),
+  integer: (v) => Number.isInteger(v),
+  boolean: (v) => typeof v === 'boolean',
+  object: isPlainObject,
+  array: (v) => Array.isArray(v),
+};
+
 /** Validate and normalize tool arguments; returns a new args object or throws invalid_request. */
 export function validateArgs(tool, args) {
   if (!isPlainObject(args)) throw invalid('args must be an object.');
@@ -34,29 +45,30 @@ export function validateArgs(tool, args) {
   for (const [key, value] of Object.entries(args)) {
     const definition = properties[key];
 
+    const check = TYPE_CHECKS[definition.type];
+    if (!check) {
+      throw new Error(`Unsupported schema type "${definition.type}" for argument ${key}.`);
+    }
+    if (!check(value)) throw invalid(`${key} must be of type ${definition.type}.`);
+
+    let normalizedValue = value;
     if (definition.type === 'string') {
-      if (typeof value !== 'string') throw invalid(`${key} must be a string.`);
-      const text = value.trim();
-      if (required.has(key) && text.length === 0) {
+      normalizedValue = value.trim();
+      if (required.has(key) && normalizedValue.length === 0) {
         throw invalid(`${key} is required and must be a non-empty string.`);
       }
-      if (typeof definition.minLength === 'number' && text.length < definition.minLength) {
+      if (typeof definition.minLength === 'number' && normalizedValue.length < definition.minLength) {
         throw invalid(`${key} must be at least ${definition.minLength} characters.`);
       }
-      if (typeof definition.maxLength === 'number' && text.length > definition.maxLength) {
+      if (typeof definition.maxLength === 'number' && normalizedValue.length > definition.maxLength) {
         throw invalid(`${key} must be at most ${definition.maxLength} characters.`);
       }
-      if (Array.isArray(definition.enum) && !definition.enum.includes(text)) {
-        throw invalid(`${key} must be one of: ${definition.enum.join(', ')}.`);
-      }
-      normalized[key] = text;
-      continue;
     }
 
-    if (Array.isArray(definition.enum) && !definition.enum.includes(value)) {
+    if (Array.isArray(definition.enum) && !definition.enum.includes(normalizedValue)) {
       throw invalid(`${key} must be one of: ${definition.enum.join(', ')}.`);
     }
-    normalized[key] = value;
+    normalized[key] = normalizedValue;
   }
 
   return normalized;

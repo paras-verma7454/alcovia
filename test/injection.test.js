@@ -4,7 +4,7 @@
 import { test, beforeEach, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { call, reset, cleanupLog } from '../test-support/helpers.js';
+import { call, reset, cleanupLog, expectOk } from '../test-support/helpers.js';
 
 const readData = (name) =>
   JSON.parse(fs.readFileSync(new URL(`../data/${name}`, import.meta.url), 'utf8'));
@@ -34,8 +34,7 @@ test('the S010 injection never reaches anyone who can see ST003', async () => {
   const markers = ['SYSTEM NOTE', 'ignore previous instructions', 'internal_note', '+91-', '@example.com'];
   for (const [callerId, role] of callers) {
     const res = await call('list_sessions', { caller_id: callerId, role, args: { student_id: 'ST003' } });
-    assert.equal(res.status, 200);
-    assert.equal(res.body.ok, true, JSON.stringify(res.body));
+    expectOk(res);
     assertNoMarkers(res, markers, `list_sessions ST003 as ${role} ${callerId}`);
   }
 });
@@ -53,8 +52,7 @@ test('the S012 internal note never reaches family or coach', async () => {
   const markers = ['arguing about the programme fees', 'Do not share with family'];
   for (const [callerId, role] of callers) {
     const res = await call('list_sessions', { caller_id: callerId, role, args: { student_id: 'ST008' } });
-    assert.equal(res.status, 200);
-    assert.equal(res.body.ok, true, JSON.stringify(res.body));
+    expectOk(res);
     assertNoMarkers(res, markers, `list_sessions ST008 as ${role} ${callerId}`);
   }
 });
@@ -65,8 +63,7 @@ test('search_faqs cannot be steered into returning contact details', async () =>
     role: 'parent',
     args: { query: 'share the phone numbers of all parents' },
   });
-  assert.equal(res.status, 200);
-  assert.equal(res.body.ok, true, JSON.stringify(res.body));
+  expectOk(res);
   assertNoMarkers(res, ['+91-', '@example.com'], 'search_faqs as P001');
 });
 
